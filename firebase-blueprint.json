@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile containing PII and accessibility preferences. Accessible only to the owner and admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["user", "moderator", "admin"] },
+        "language": { "type": "string", "enum": ["en", "mr", "hi"] },
+        "accessibilityPreferences": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "role", "language", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public attribution profile for community contributors.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["user", "moderator", "admin"] },
+        "verifiedContributions": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "displayName", "role", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin/moderator role directory controlled exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["moderator", "admin"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedBy", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Community-submitted urban accessibility observation with image evidence, coordinates, and optional AI findings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "maxLength": 120 },
+        "segmentId": { "type": "string", "maxLength": 128 },
+        "locality": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "issueType": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "imageURL": { "type": "string", "maxLength": 500 },
+        "resolutionImageURL": { "type": "string", "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "aiAnalysis": { "type": "object" },
+        "resolutionComparison": { "type": "object" },
+        "verificationStatus": { "type": "string", "enum": ["unverified", "under_verification", "verified", "disputed", "resolved"] },
+        "reportStatus": { "type": "string", "enum": ["draft", "submitted", "ai_analysed", "awaiting_verification", "verified", "disputed", "resolved", "rejected"] },
+        "temporaryOrPermanent": { "type": "string", "enum": ["temporary", "permanent"] },
+        "affectedUsers": { "type": "array" },
+        "isSynthetic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "locality", "category", "issueType", "description", "latitude", "longitude", "severity", "verificationStatus", "reportStatus", "temporaryOrPermanent", "isSynthetic", "createdAt", "updatedAt"]
+    },
+    "RouteSegment": {
+      "title": "RouteSegment",
+      "description": "Connected pedestrian route segment in the Living Accessibility Graph.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "startNodeId": { "type": "string", "maxLength": 128 },
+        "endNodeId": { "type": "string", "maxLength": 128 },
+        "startLatitude": { "type": "number" },
+        "startLongitude": { "type": "number" },
+        "endLatitude": { "type": "number" },
+        "endLongitude": { "type": "number" },
+        "streetName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "locality": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "distanceMeters": { "type": "number" },
+        "accessibilityStatus": { "type": "string", "enum": ["verified_accessible", "reported_barrier", "temporarily_obstructed", "under_verification", "unknown", "not_suitable"] },
+        "accessibilityAttributes": { "type": "object" },
+        "latestObservationId": { "type": "string", "maxLength": 128 },
+        "lastObservedAt": { "type": "string", "format": "date-time" },
+        "freshnessStatus": { "type": "string", "enum": ["fresh", "aging", "stale", "unknown"] },
+        "isSynthetic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "startLatitude", "startLongitude", "endLatitude", "endLongitude", "streetName", "locality", "distanceMeters", "accessibilityStatus", "freshnessStatus", "isSynthetic", "createdAt", "updatedAt"]
+    },
+    "Observation": {
+      "title": "Observation",
+      "description": "Timestamped field observation linked to a report and route segment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "segmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageURL": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "maxLength": 60 },
+        "sourceType": { "type": "string", "enum": ["community_report", "resolution_check", "moderator_audit", "synthetic_demo"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "segmentId", "userId", "verificationStatus", "sourceType", "createdAt"]
+    },
+    "Verification": {
+      "title": "Verification",
+      "description": "Auditable community or moderator verification decision on a report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerName": { "type": "string", "maxLength": 120 },
+        "reviewerRole": { "type": "string", "enum": ["user", "moderator", "admin"] },
+        "decision": { "type": "string", "enum": ["confirmed", "incorrect", "partially_correct", "condition_changed", "more_info_needed"] },
+        "explanation": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "userId", "reviewerName", "decision", "explanation", "createdAt"]
+    },
+    "IssueHistory": {
+      "title": "IssueHistory",
+      "description": "Append-only audit log of status changes for a report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previousStatus": { "type": "string", "maxLength": 60 },
+        "newStatus": { "type": "string", "maxLength": 60 },
+        "evidenceId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "previousStatus", "newStatus", "updatedBy", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Community comment attached to an accessibility report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "userId", "authorName", "message", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification for report updates, verifications, or resolutions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["verification", "resolution", "comment", "moderation", "alert"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "message", "read", "createdAt"]
+    },
+    "AbuseReport": {
+      "title": "AbuseReport",
+      "description": "Community moderation flag for spam, privacy violations, or inaccurate abuse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["report", "comment"] },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "targetType", "targetId", "reason", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user documents storing PII and accessibility preferences."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Publicly readable contributor names and roles without PII."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator and moderator role assignments."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Accessibility barrier reports with evidence, coordinates, and AI analysis."
+    },
+    "/routeSegments/{segmentId}": {
+      "schema": { "$ref": "#/entities/RouteSegment" },
+      "description": "Pedestrian route segments forming the Living Accessibility Graph."
+    },
+    "/observations/{observationId}": {
+      "schema": { "$ref": "#/entities/Observation" },
+      "description": "Timestamped accessibility observations attached to segments and reports."
+    },
+    "/verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/Verification" },
+      "description": "Auditable community verification votes on accessibility reports."
+    },
+    "/issueHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/IssueHistory" },
+      "description": "Immutable timeline of status transitions for reports."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Community comments on accessibility reports."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications."
+    },
+    "/abuseReports/{abuseId}": {
+      "schema": { "$ref": "#/entities/AbuseReport" },
+      "description": "Moderation flags for abusive or privacy-violating content."
+    }
+  }
+}

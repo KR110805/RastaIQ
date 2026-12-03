@@ -1,0 +1,572 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId} (Private PII)
+//   - id, name, email, photoURL?, role ('user'|'moderator'|'admin'),
+//     language ('en'|'mr'|'hi'), accessibilityPreferences?, createdAt, updatedAt
+// Collection: publicProfiles/{userId} (Non-PII Public Contributor Profile)
+//   - id, displayName, role, verifiedContributions?, updatedAt
+// Collection: admins/{userId} (Trusted Admin/Moderator Directory)
+//   - uid, role ('moderator'|'admin'), grantedBy, createdAt
+// Collection: reports/{reportId} (Accessibility Reports)
+//   - id, userId, reporterName?, segmentId?, locality, category, issueType,
+//     description, latitude, longitude, imageURL?, resolutionImageURL?,
+//     severity, aiAnalysis?, resolutionComparison?, verificationStatus,
+//     reportStatus, temporaryOrPermanent, affectedUsers?, isSynthetic,
+//     createdAt, updatedAt
+// Collection: routeSegments/{segmentId} (Living Accessibility Graph Segments)
+//   - id, startNodeId?, endNodeId?, startLatitude, startLongitude,
+//     endLatitude, endLongitude, streetName, locality, distanceMeters,
+//     accessibilityStatus, accessibilityAttributes?, latestObservationId?,
+//     lastObservedAt?, freshnessStatus, isSynthetic, createdAt, updatedAt
+// Collection: observations/{observationId} (Linked Observations)
+//   - id, reportId, segmentId, userId, imageURL?, verificationStatus,
+//     sourceType, createdAt
+// Collection: verifications/{verificationId} (Deterministic: {reportId}_{uid})
+//   - id, reportId, userId, reviewerName, reviewerRole?, decision,
+//     explanation, createdAt
+// Collection: issueHistory/{historyId} (Append-Only Audit Trail)
+//   - id, reportId, previousStatus, newStatus, evidenceId?, note?,
+//     updatedBy, updatedByName?, createdAt
+// Collection: comments/{commentId} (Report Comments)
+//   - id, reportId, userId, authorName, message, createdAt
+// Collection: notifications/{notificationId} (User-Scoped Notifications)
+//   - id, userId, type, message, reportId?, read, createdAt
+// Collection: abuseReports/{abuseId} (Moderation Abuse Reports)
+//   - id, userId, targetType ('report'|'comment'), targetId, reason,
+//     status ('open'|'reviewed'|'dismissed'), createdAt
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        ('role' in request.auth.token && request.auth.token.role == 'admin') ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        )
+      );
+    }
+
+    function isModerator() {
+      return isAdmin() || (
+        isVerifiedUser() && (
+          ('role' in request.auth.token && request.auth.token.role == 'moderator') ||
+          (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'moderator'
+          )
+        )
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role', 'language', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'email', 'photoURL', 'role', 'language', 'accessibilityPreferences', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.role in ['user', 'moderator', 'admin'] &&
+        data.language in ['en', 'mr', 'hi'] &&
+        (!('accessibilityPreferences' in data) || data.accessibilityPreferences is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['id', 'displayName', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'displayName', 'role', 'verifiedContributions', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['user', 'moderator', 'admin'] &&
+        (!('verifiedContributions' in data) || (data.verifiedContributions is number && data.verifiedContributions >= 0)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'role', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['moderator', 'admin'] &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'locality', 'category', 'issueType', 'description',
+          'latitude', 'longitude', 'severity', 'verificationStatus', 'reportStatus',
+          'temporaryOrPermanent', 'isSynthetic', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'reporterName', 'segmentId', 'locality', 'category',
+          'issueType', 'description', 'latitude', 'longitude', 'imageURL',
+          'resolutionImageURL', 'severity', 'aiAnalysis', 'resolutionComparison',
+          'verificationStatus', 'reportStatus', 'temporaryOrPermanent',
+          'affectedUsers', 'isSynthetic', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        (!('reporterName' in data) || (data.reporterName is string && data.reporterName.size() <= 120)) &&
+        (!('segmentId' in data) || (data.segmentId is string && data.segmentId.size() <= 128)) &&
+        data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.issueType is string && data.issueType.size() >= 1 && data.issueType.size() <= 80 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        (!('imageURL' in data) || (data.imageURL is string && data.imageURL.size() <= 500)) &&
+        (!('resolutionImageURL' in data) || (data.resolutionImageURL is string && data.resolutionImageURL.size() <= 500)) &&
+        data.severity in ['low', 'medium', 'high', 'critical'] &&
+        (!('aiAnalysis' in data) || data.aiAnalysis is map) &&
+        (!('resolutionComparison' in data) || data.resolutionComparison is map) &&
+        data.verificationStatus in ['unverified', 'under_verification', 'verified', 'disputed', 'resolved'] &&
+        data.reportStatus in ['draft', 'submitted', 'ai_analysed', 'awaiting_verification', 'verified', 'disputed', 'resolved', 'rejected'] &&
+        data.temporaryOrPermanent in ['temporary', 'permanent'] &&
+        (!('affectedUsers' in data) || (data.affectedUsers is list && data.affectedUsers.size() <= 10 && (data.affectedUsers.size() == 0 || data.affectedUsers[0] is string))) &&
+        data.isSynthetic is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRouteSegment(data) {
+      return data.keys().hasAll([
+          'id', 'startLatitude', 'startLongitude', 'endLatitude', 'endLongitude',
+          'streetName', 'locality', 'distanceMeters', 'accessibilityStatus',
+          'freshnessStatus', 'isSynthetic', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'startNodeId', 'endNodeId', 'startLatitude', 'startLongitude',
+          'endLatitude', 'endLongitude', 'streetName', 'locality', 'distanceMeters',
+          'accessibilityStatus', 'accessibilityAttributes', 'latestObservationId',
+          'lastObservedAt', 'freshnessStatus', 'isSynthetic', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        (!('startNodeId' in data) || (data.startNodeId is string && data.startNodeId.size() <= 128)) &&
+        (!('endNodeId' in data) || (data.endNodeId is string && data.endNodeId.size() <= 128)) &&
+        data.startLatitude is number && data.startLatitude >= -90 && data.startLatitude <= 90 &&
+        data.startLongitude is number && data.startLongitude >= -180 && data.startLongitude <= 180 &&
+        data.endLatitude is number && data.endLatitude >= -90 && data.endLatitude <= 90 &&
+        data.endLongitude is number && data.endLongitude >= -180 && data.endLongitude <= 180 &&
+        data.streetName is string && data.streetName.size() >= 1 && data.streetName.size() <= 160 &&
+        data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 160 &&
+        data.distanceMeters is number && data.distanceMeters > 0 && data.distanceMeters <= 50000 &&
+        data.accessibilityStatus in ['verified_accessible', 'reported_barrier', 'temporarily_obstructed', 'under_verification', 'unknown', 'not_suitable'] &&
+        (!('accessibilityAttributes' in data) || data.accessibilityAttributes is map) &&
+        (!('latestObservationId' in data) || (data.latestObservationId is string && data.latestObservationId.size() <= 128)) &&
+        (!('lastObservedAt' in data) || (data.lastObservedAt is string && data.lastObservedAt.size() <= 64) || data.lastObservedAt is timestamp) &&
+        data.freshnessStatus in ['fresh', 'aging', 'stale', 'unknown'] &&
+        data.isSynthetic is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidObservation(data) {
+      return data.keys().hasAll(['id', 'reportId', 'segmentId', 'userId', 'verificationStatus', 'sourceType', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'reportId', 'segmentId', 'userId', 'imageURL', 'verificationStatus', 'sourceType', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.reportId) &&
+        isValidId(data.segmentId) &&
+        isValidId(data.userId) &&
+        (!('imageURL' in data) || (data.imageURL is string && data.imageURL.size() <= 500)) &&
+        data.verificationStatus is string && data.verificationStatus.size() >= 1 && data.verificationStatus.size() <= 60 &&
+        data.sourceType in ['community_report', 'resolution_check', 'moderator_audit', 'synthetic_demo'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVerification(data) {
+      return data.keys().hasAll(['id', 'reportId', 'userId', 'reviewerName', 'decision', 'explanation', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'reportId', 'userId', 'reviewerName', 'reviewerRole', 'decision', 'explanation', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.reportId) &&
+        isValidId(data.userId) &&
+        data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 120 &&
+        (!('reviewerRole' in data) || data.reviewerRole in ['user', 'moderator', 'admin']) &&
+        data.decision in ['confirmed', 'incorrect', 'partially_correct', 'condition_changed', 'more_info_needed'] &&
+        data.explanation is string && data.explanation.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidIssueHistory(data) {
+      return data.keys().hasAll(['id', 'reportId', 'previousStatus', 'newStatus', 'updatedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'reportId', 'previousStatus', 'newStatus', 'evidenceId', 'note', 'updatedBy', 'updatedByName', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.reportId) &&
+        data.previousStatus is string && data.previousStatus.size() <= 60 &&
+        data.newStatus is string && data.newStatus.size() >= 1 && data.newStatus.size() <= 60 &&
+        (!('evidenceId' in data) || (data.evidenceId is string && data.evidenceId.size() <= 128)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+        isValidId(data.updatedBy) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 120)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['id', 'reportId', 'userId', 'authorName', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'reportId', 'userId', 'authorName', 'message', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.reportId) &&
+        isValidId(data.userId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'type', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'type', 'message', 'reportId', 'read', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.type in ['verification', 'resolution', 'comment', 'moderation', 'alert'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        (!('reportId' in data) || (data.reportId is string && data.reportId.size() <= 128)) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAbuseReport(data) {
+      return data.keys().hasAll(['id', 'userId', 'targetType', 'targetId', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'targetType', 'targetId', 'reason', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.targetType in ['report', 'comment'] &&
+        isValidId(data.targetId) &&
+        data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 500 &&
+        data.status in ['open', 'reviewed', 'dismissed'] &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Health check document for connection validation
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Private User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.id == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().id == userId &&
+        incoming().role == 'user' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'language', 'accessibilityPreferences', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Public Non-PII Contributor Profiles
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.role in ['user', 'moderator', 'admin'];
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().id == userId &&
+        incoming().role == 'user' &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Trusted Admin & Moderator Directory
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.role in ['moderator', 'admin'];
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'grantedBy']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Accessibility Reports
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        existing().reportStatus != 'draft' ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.reportStatus != 'draft' ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().userId == request.auth.uid &&
+        (incoming().isSynthetic == false || isModerator()) &&
+        incoming().reportStatus in ['draft', 'submitted', 'ai_analysed', 'awaiting_verification'] &&
+        incoming().verificationStatus in ['unverified', 'under_verification'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().reportStatus != 'rejected' || isAdmin()) && (
+          isAdmin() ||
+          (
+            isModerator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'reportStatus', 'severity', 'resolutionImageURL', 'resolutionComparison', 'updatedAt'])
+          ) ||
+          (
+            !(incoming().reportStatus in ['verified', 'disputed', 'resolved', 'rejected']) && (
+              (
+                existing().userId == request.auth.uid &&
+                existing().reportStatus in ['draft', 'submitted', 'ai_analysed', 'awaiting_verification'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['description', 'severity', 'category', 'issueType', 'temporaryOrPermanent', 'affectedUsers', 'updatedAt'])
+              ) ||
+              (
+                existing().reportStatus in ['submitted', 'ai_analysed', 'awaiting_verification', 'verified', 'disputed'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['resolutionImageURL', 'resolutionComparison', 'verificationStatus', 'reportStatus', 'updatedAt']) &&
+                incoming().reportStatus == 'awaiting_verification' &&
+                incoming().verificationStatus == 'under_verification'
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(reportId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+    }
+
+    // Living Accessibility Graph Route Segments
+    match /routeSegments/{segmentId} {
+      allow get: if isValidId(segmentId);
+      allow list: if resource.data.isSynthetic is bool;
+      allow create: if isVerifiedUser() &&
+        isValidId(segmentId) &&
+        isValidRouteSegment(incoming()) &&
+        incoming().id == segmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isModerator());
+      allow update: if isVerifiedUser() &&
+        isValidId(segmentId) &&
+        isValidRouteSegment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          isModerator() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['accessibilityStatus', 'latestObservationId', 'lastObservedAt', 'freshnessStatus', 'updatedAt']) &&
+            incoming().accessibilityStatus in ['reported_barrier', 'temporarily_obstructed', 'under_verification']
+          )
+        );
+      allow delete: if isAdmin() && isValidId(segmentId);
+    }
+
+    // Observations linked to Reports & Segments
+    match /observations/{observationId} {
+      allow get: if isValidId(observationId);
+      allow list: if resource.data.sourceType in ['community_report', 'resolution_check', 'moderator_audit', 'synthetic_demo'];
+      allow create: if isVerifiedUser() &&
+        isValidId(observationId) &&
+        isValidObservation(incoming()) &&
+        incoming().id == observationId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+      allow update: if isAdmin() &&
+        isValidId(observationId) &&
+        isValidObservation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus']);
+      allow delete: if isAdmin() && isValidId(observationId);
+    }
+
+    // Community Verifications
+    match /verifications/{verificationId} {
+      allow get: if isValidId(verificationId);
+      allow list: if resource.data.decision in ['confirmed', 'incorrect', 'partially_correct', 'condition_changed', 'more_info_needed'];
+      allow create: if isVerifiedUser() &&
+        isValidId(verificationId) &&
+        isValidVerification(incoming()) &&
+        incoming().id == verificationId &&
+        verificationId == incoming().reportId + '_' + request.auth.uid &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          !('reviewerRole' in incoming()) ||
+          incoming().reviewerRole == 'user' ||
+          (incoming().reviewerRole == 'moderator' && isModerator()) ||
+          (incoming().reviewerRole == 'admin' && isAdmin())
+        ) &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId)) &&
+        (
+          isModerator() ||
+          get(/databases/$(database)/documents/reports/$(incoming().reportId)).data.userId != request.auth.uid ||
+          incoming().decision != 'confirmed'
+        );
+      allow update: if isAdmin() &&
+        isValidId(verificationId) &&
+        isValidVerification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['explanation']);
+      allow delete: if isAdmin() && isValidId(verificationId);
+    }
+
+    // Append-Only Audit Issue History
+    match /issueHistory/{historyId} {
+      allow get: if isValidId(historyId);
+      allow list: if resource.data.reportId is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(historyId) &&
+        isValidIssueHistory(incoming()) &&
+        incoming().id == historyId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+      allow update, delete: if isAdmin() && isValidId(historyId);
+    }
+
+    // Report Comments
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if resource.data.reportId is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidComment(incoming()) &&
+        incoming().id == commentId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+      allow update: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidComment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().reportId == existing().reportId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['message']))
+        );
+      allow delete: if isValidId(commentId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+    }
+
+    // User-Scoped Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().id == notificationId &&
+        incoming().createdAt == request.time &&
+        (incoming().userId == request.auth.uid || isModerator() || isAdmin());
+      allow update: if isVerifiedUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Abuse & Moderation Reports
+    match /abuseReports/{abuseId} {
+      allow get: if isValidId(abuseId) && isSignedIn() && (existing().userId == request.auth.uid || isModerator());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isModerator());
+      allow create: if isVerifiedUser() &&
+        isValidId(abuseId) &&
+        isValidAbuseReport(incoming()) &&
+        incoming().id == abuseId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time;
+      allow update: if isModerator() &&
+        isValidId(abuseId) &&
+        isValidAbuseReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+        incoming().status in ['reviewed', 'dismissed'];
+      allow delete: if isAdmin() && isValidId(abuseId);
+    }
+  }
+}

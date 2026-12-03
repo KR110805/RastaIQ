@@ -1,0 +1,6 @@
+{
+  "name": "RastIQ",
+  "description": "AI-powered living accessibility intelligence platform for inclusive urban mobility.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

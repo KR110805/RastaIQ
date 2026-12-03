@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+dist-server/
+coverage/
+.DS_Store
+*.log
+*-debug.log
+.firebase/
+.env*
+!.env.example
+!.env.local.example
+!.env.staging.example
+!.env.production.example
+.gmp_cache/
+uploads/
