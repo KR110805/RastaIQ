@@ -728,9 +728,7 @@ export const RastIQProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const actor = currentUser ?? demoUserProfile;
       const reportId = makeId('rep');
       const nowIso = new Date().toISOString();
-      const reportStatus: ReportStatus = input.aiAnalysis
-        ? 'awaiting_verification'
-        : 'submitted';
+      const reportStatus: ReportStatus = 'awaiting_verification';
       const newReport: AccessibilityReport = {
         id: reportId,
         userId: actor.id,
@@ -766,9 +764,7 @@ export const RastIQProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reportId,
         previousStatus: 'draft',
         newStatus: reportStatus,
-        note: input.aiAnalysis
-          ? `Report submitted after Gemini analysis (${input.category}). Human verification required.`
-          : `Community accessibility report submitted (${input.category}).`,
+        note: `Community accessibility report submitted (${input.category}). Human verification required.`,
         updatedBy: actor.id,
         updatedByName: actor.name,
         createdAt: nowIso,

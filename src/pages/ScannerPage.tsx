@@ -2,13 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
-  Camera,
   CheckCircle2,
   LocateFixed,
-  RefreshCw,
   Send,
-  ShieldAlert,
-  Sparkles,
   Upload,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
@@ -16,7 +12,6 @@ import { AccessibilityMapCanvas } from '../components/AccessibilityMapCanvas';
 import { SafeImage } from '../components/SafeImage';
 import { useRastIQ } from '../context/RastIQContext';
 import {
-  analyzeImageWithGemini,
   fetchHealthStatus,
   fetchImageUrlAsDataUrl,
   readFileAsDataUrl,
@@ -27,7 +22,6 @@ import { DEMO_IMAGES } from '../domain/seedData';
 import {
   AFFECTED_USER_LABELS,
   ISSUE_CATEGORY_LABELS,
-  type GeminiAnalysisResult,
   type IssueCategory,
   type SeverityLevel,
 } from '../types/rastiq';
@@ -61,23 +55,12 @@ export const ScannerPage: React.FC = () => {
   });
   const [userNote, setUserNote] = useState<string>('');
 
-  // Backend & Gemini AI availability state
+  // Backend availability state
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
-  const [geminiAvailable, setGeminiAvailable] = useState<boolean | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiResult, setAiResult] = useState<GeminiAnalysisResult | null>(null);
-  const [aiRejected, setAiRejected] = useState(false);
 
   useEffect(() => {
     void fetchHealthStatus().then((h) => {
-      if (h) {
-        setBackendAvailable(true);
-        setGeminiAvailable(h.capabilities.geminiConfigured);
-      } else {
-        setBackendAvailable(false);
-        setGeminiAvailable(false);
-      }
+      setBackendAvailable(Boolean(h));
     });
   }, []);
 
@@ -109,9 +92,6 @@ export const ScannerPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadError(null);
-    setAiError(null);
-    setAiResult(null);
-    setAiRejected(false);
 
     try {
       const dataUrl = await readFileAsDataUrl(file);
@@ -127,17 +107,24 @@ export const ScannerPage: React.FC = () => {
     sampleUrl: string,
     defaultSegmentId: string,
     defaultLocality: string,
-    defaultCoords: { lat: number; lng: number }
+    defaultCoords: { lat: number; lng: number },
+    presetCategory: IssueCategory,
+    presetSeverity: SeverityLevel,
+    presetDuration: 'temporary' | 'permanent',
+    presetDescription: string
   ) => {
     setUploadError(null);
-    setAiError(null);
-    setAiResult(null);
-    setAiRejected(false);
     setImagePreview(sampleUrl);
     setUsingLocalAssetUrl(sampleUrl);
     setSelectedSegmentId(defaultSegmentId);
     setLocality(defaultLocality);
     setCoords(defaultCoords);
+    setCategory(presetCategory);
+    setSeverity(presetSeverity);
+    setTemporaryOrPermanent(presetDuration);
+    if (!description.trim()) {
+      setDescription(presetDescription);
+    }
     try {
       const dataUrl = await fetchImageUrlAsDataUrl(sampleUrl);
       setImageDataUrl(dataUrl);
@@ -195,43 +182,6 @@ export const ScannerPage: React.FC = () => {
     );
   };
 
-  const handleRunGeminiScan = async () => {
-    if (!imageDataUrl) {
-      setUploadError('Please upload or select a street photograph first.');
-      return;
-    }
-    setAnalyzing(true);
-    setAiError(null);
-    setAiRejected(false);
-
-    try {
-      const analysis = await analyzeImageWithGemini({
-        imageBase64: imageDataUrl,
-        userNote,
-        locality,
-      });
-      setAiResult(analysis);
-      setCategory(analysis.issue_type);
-      setSeverity(analysis.severity);
-      setDescription(analysis.description);
-      setAffectedUsers(analysis.affected_users);
-      setTemporaryOrPermanent(
-        analysis.issue_type === 'blocked_ramp' ||
-          analysis.issue_type === 'parked_vehicle' ||
-          analysis.issue_type === 'construction_barrier'
-          ? 'temporary'
-          : 'permanent'
-      );
-      notify('success', 'Gemini analysis completed. Please review visible evidence and unknowns.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setAiError(msg);
-      notify('error', 'Gemini analysis could not be completed. You can still submit manually.');
-    } finally {
-      setAnalyzing(false);
-    }
-  };
-
   const toggleAffectedUser = (key: string) => {
     setAffectedUsers((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
@@ -261,10 +211,14 @@ export const ScannerPage: React.FC = () => {
         }
       }
 
+      const enrichedDescription = userNote.trim()
+        ? `${description.trim()} (Note: ${userNote.trim()})`
+        : description.trim();
+
       const created = await createReport({
         locality: locality.trim(),
         category,
-        description: description.trim(),
+        description: enrichedDescription,
         latitude: coords.lat,
         longitude: coords.lng,
         imageURL: finalImageUrl,
@@ -272,7 +226,6 @@ export const ScannerPage: React.FC = () => {
         temporaryOrPermanent,
         affectedUsers: affectedUsers.length > 0 ? affectedUsers : ['wheelchair_users'],
         segmentId: selectedSegmentId || undefined,
-        aiAnalysis: aiResult && !aiRejected ? aiResult : undefined,
         isSynthetic: Boolean(isDemoMode || usingLocalAssetUrl),
       });
 
@@ -290,8 +243,8 @@ export const ScannerPage: React.FC = () => {
 
   return (
     <AppShell
-      title="AI Accessibility Scanner"
-      subtitle="Upload a street photograph for Gemini multimodal inspection, verify uncertainties, and publish to the Living Accessibility Graph."
+      title="Community Issue Reporter"
+      subtitle="Upload a street evidence photograph, pin the exact route segment location, and publish to the Living Accessibility Graph."
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Photo Capture + Location Selection */}
@@ -335,10 +288,10 @@ export const ScannerPage: React.FC = () => {
               />
             </label>
 
-            {/* Quick Sample Photos for Live Gemini Testing */}
+            {/* Quick Sample Photos for Community Testing */}
             <div className="pt-2">
               <div className="text-xs font-semibold text-[#5A627A] mb-2">
-                Or test with a synthetic Pune street photograph (runs live Gemini analysis):
+                Or test with a synthetic Pune street photograph:
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -348,7 +301,11 @@ export const ScannerPage: React.FC = () => {
                       DEMO_IMAGES.blockedRamp,
                       'seg_fc_goodluck',
                       'FC Road West Footpath (Near Goodluck Chowk), Pune',
-                      { lat: 18.5204, lng: 73.8417 }
+                      { lat: 18.5204, lng: 73.8417 },
+                      'blocked_ramp',
+                      'high',
+                      'temporary',
+                      'Curb ramp apron blocked by parked two-wheelers, preventing step-free wheelchair entry.'
                     )
                   }
                   className="px-3 py-1.5 text-xs font-medium text-[#252C67] bg-[#EEF1F8] hover:bg-[#E1E6F3] rounded-md transition-colors"
@@ -362,7 +319,11 @@ export const ScannerPage: React.FC = () => {
                       DEMO_IMAGES.unevenFootpath,
                       'seg_fc_bhandarkar',
                       'Tukaram Paduka Link Footpath, Deccan, Pune',
-                      { lat: 18.5194, lng: 73.8391 }
+                      { lat: 18.5194, lng: 73.8391 },
+                      'broken_footpath',
+                      'medium',
+                      'permanent',
+                      'Cracked paving slabs and missing tactile continuity along footpath edge.'
                     )
                   }
                   className="px-3 py-1.5 text-xs font-medium text-[#252C67] bg-[#EEF1F8] hover:bg-[#E1E6F3] rounded-md transition-colors"
@@ -393,7 +354,7 @@ export const ScannerPage: React.FC = () => {
 
             <div>
               <label htmlFor="scanner-note" className="block text-xs font-semibold text-[#171B2D] mb-1">
-                Optional Context Note for AI Scanner
+                Optional Landmark or Field Note
               </label>
               <input
                 id="scanner-note"
@@ -411,55 +372,20 @@ export const ScannerPage: React.FC = () => {
                 role="status"
                 className="p-3 rounded-lg bg-[#E8A43B]/15 border border-[#E8A43B]/35 text-xs text-[#9A630D]"
               >
-                <strong>Frontend-only preview mode:</strong> Backend Express APIs (Gemini AI scan
-                and persistent server image uploads) are unavailable without a running backend.
-                Manual text reporting, duplicate detection, and map pinning remain active.
+                <strong>Frontend-only preview mode:</strong> Persistent server image uploads are
+                unavailable without a running backend. Community reporting, duplicate detection,
+                and map pinning remain active.
               </div>
             ) : (
-              geminiAvailable === false && (
+              backendAvailable === true && (
                 <div
                   role="status"
                   className="p-3 rounded-lg bg-[#EEF1F8] border border-[#D6DCEB] text-xs text-[#475069]"
                 >
-                  <strong>Optional AI offline:</strong> <code>GEMINI_API_KEY</code> is not
-                  configured on this server. Use the manual accessibility fields on the right to
-                  submit your observation normally.
+                  <strong>Community reporting ready:</strong> Uploaded photos are sanitized (EXIF
+                  GPS/device metadata stripped) and stored securely upon submission.
                 </div>
               )
-            )}
-
-            <button
-              type="button"
-              disabled={!imageDataUrl || analyzing || backendAvailable === false}
-              onClick={handleRunGeminiScan}
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#4778E8] hover:bg-[#3566D6] rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {analyzing ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  Analysing image with Gemini...
-                </>
-              ) : backendAvailable === false ? (
-                <>
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  Gemini AI Unavailable (Frontend-Only Preview)
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  Analyse with Gemini AI
-                </>
-              )}
-            </button>
-
-            {aiError && (
-              <div
-                role="alert"
-                className="p-3.5 rounded-lg bg-[#DC5B61]/10 border border-[#DC5B61]/30 text-xs text-[#96282D] space-y-1"
-              >
-                <div className="font-semibold">Live Gemini Analysis Unavailable</div>
-                <p>{aiError}</p>
-              </div>
             )}
           </section>
 
@@ -531,87 +457,8 @@ export const ScannerPage: React.FC = () => {
           </section>
         </div>
 
-        {/* Right Column: Gemini Findings + Editable Review Form */}
+        {/* Right Column: Duplicate Check + Review Form */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Structured Gemini AI Output Panel */}
-          {aiResult && !aiRejected && (
-            <section
-              aria-label="Gemini AI Analysis Findings"
-              className="bg-white border border-[#4778E8]/40 rounded-xl p-6 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold text-[#2E5EC9]">
-                    Gemini Multimodal Assessment · {aiResult.model_used || 'gemini-4-hydrogen'}
-                  </div>
-                  <h2 className="text-lg font-bold text-[#171B2D] mt-0.5">
-                    {aiResult.issue_detected
-                      ? ISSUE_CATEGORY_LABELS[aiResult.issue_type]
-                      : 'No obvious barrier detected in frame'}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAiRejected(true)}
-                  className="text-xs font-semibold text-[#DC5B61] hover:underline whitespace-nowrap"
-                >
-                  Reject AI Finding
-                </button>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#E8A43B]/15 text-xs text-[#9A630D] flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <strong className="font-semibold">Human verification mandatory:</strong> AI
-                  confidence ({Math.round(aiResult.confidence * 100)}% uncalibrated estimate) is
-                  not statistical proof and cannot confirm physical measurements or overall street
-                  safety.
-                </div>
-              </div>
-
-              <div className="space-y-3 text-sm">
-                <div>
-                  <h3 className="text-xs font-bold text-[#171B2D] mb-1">
-                    Visible Evidence Observed
-                  </h3>
-                  <ul className="list-disc pl-5 space-y-1 text-xs text-[#475069]">
-                    {aiResult.visible_evidence.map((item, i) => (
-                      <li key={i}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div>
-                  <h3 className="text-xs font-bold text-[#171B2D] mb-1">
-                    Explicit Unknowns &amp; Limitations
-                  </h3>
-                  <ul className="list-disc pl-5 space-y-1 text-xs text-[#5A627A]">
-                    {aiResult.unknowns.map((item, i) => (
-                      <li key={i}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="pt-2 border-t border-[#E2E6F0] text-xs text-[#475069]">
-                  <strong className="text-[#171B2D]">Suggested Next Step:</strong>{' '}
-                  {aiResult.suggested_action}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {aiRejected && (
-            <div className="bg-white border border-[#E2E6F0] rounded-xl p-4 text-xs text-[#5A627A] flex items-center justify-between">
-              <span>AI findings rejected. Enter your manual street observation below.</span>
-              <button
-                type="button"
-                onClick={() => setAiRejected(false)}
-                className="font-semibold text-[#2E5EC9] hover:underline"
-              >
-                Restore AI View
-              </button>
-            </div>
-          )}
 
           {/* Duplicate Detection Warning */}
           {duplicateSuggestions.length > 0 && (

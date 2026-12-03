@@ -160,8 +160,8 @@ export const DashboardPage: React.FC = () => {
             {[
               {
                 to: '/scanner',
-                title: 'Scan a Street',
-                desc: 'Upload a footpath photo for Gemini AI analysis',
+                title: 'Report an Issue',
+                desc: 'Upload a street photo and pin barrier conditions',
                 icon: Camera,
                 accent: 'text-[#2E5EC9]',
               },

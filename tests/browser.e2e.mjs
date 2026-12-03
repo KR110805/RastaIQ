@@ -143,12 +143,14 @@ test('Auth validation, protected admin route isolation, and Demo routes UI + Axe
   const routeText = await page.textContent('body');
   assert.match(routeText || '', /Recommended/i);
 
-  // 5. Scanner page displays graceful optional Gemini offline notice without blocking manual reporting
+  // 5. Community Issue Reporter displays community reporting UI without Gemini AI prompts
   await page.goto(`${BASE_URL}/scanner`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('text=Optional AI offline');
+  await page.waitForSelector('text=Community reporting ready');
   await page.waitForSelector('[data-testid="rastiq-leaflet-map"]');
+  const scannerText = await page.textContent('body');
+  assert.equal(/Analyse with Gemini AI/i.test(scannerText || ''), false);
 
-  // 6. Simulate static Firebase Hosting SPA rewrite (/api/health -> text/html) and verify frontend-only preview labels
+  // 6. Simulate static Firebase Hosting SPA rewrite (/api/health -> text/html) and verify frontend-only preview notice
   await page.route('**/api/health', (route) =>
     route.fulfill({
       status: 200,
@@ -158,7 +160,6 @@ test('Auth validation, protected admin route isolation, and Demo routes UI + Axe
   );
   await page.goto(`${BASE_URL}/scanner`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('text=Frontend-only preview mode');
-  await page.waitForSelector('text=Gemini AI Unavailable (Frontend-Only Preview)');
 
   // 7. Accessibility Map page & mobile responsive check
   await page.setViewportSize({ width: 375, height: 812 });

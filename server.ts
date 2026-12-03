@@ -353,6 +353,7 @@ export function createApp(overrideConfig?: Partial<ServerConfig>) {
 
     res.setHeader('Content-Type', stored.mimeType);
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.send(stored.buffer);
   });
 

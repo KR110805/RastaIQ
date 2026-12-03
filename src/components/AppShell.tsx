@@ -29,7 +29,7 @@ interface AppShellProps {
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/map', label: 'Accessibility Map', icon: MapIcon },
-  { to: '/scanner', label: 'AI Issue Scanner', icon: Camera },
+  { to: '/scanner', label: 'Report Issue', icon: Camera },
   { to: '/routes', label: 'Route Comparison', icon: Route },
   { to: '/verify', label: 'Community Verify', icon: CheckCircle2 },
   { to: '/demo', label: 'Guided Demo', icon: PlayCircle },
@@ -38,7 +38,7 @@ const NAV_ITEMS = [
 
 const GUIDED_STEP_LABELS = [
   '1. Inspect Pune Route',
-  '2. Scan Blocked Ramp',
+  '2. Report Blocked Ramp',
   '3. Verify on Map',
   '4. Confirm Observation',
   '5. Compare Reroute',
@@ -206,7 +206,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#4778E8] rounded-lg whitespace-nowrap shrink-0"
         >
           <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-          Scan
+          Report
         </Link>
       </header>
 

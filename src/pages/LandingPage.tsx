@@ -109,9 +109,9 @@ export const LandingPage: React.FC = () => {
                 Your city. Your route. Your freedom.
               </h1>
               <p className="mt-5 text-base sm:text-lg text-[#5A627A] leading-relaxed max-w-xl">
-                Know whether your journey is accessible before you leave. RastIQ combines AI,
-                real-world evidence and community intelligence to make urban mobility more
-                inclusive.
+                Know whether your journey is accessible before you leave. RastIQ combines
+                verified field observations, pedestrian route graphs, and community review to make
+                urban mobility more inclusive.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -200,8 +200,8 @@ export const LandingPage: React.FC = () => {
                 },
                 {
                   num: '02.',
-                  title: 'Let Gemini analyse the observation',
-                  body: 'Server-side Gemini multimodal vision extracts visible evidence, severity, affected profiles, and explicit unknowns.',
+                  title: 'Document accessibility details',
+                  body: 'Specify barrier category, severity, affected mobility profiles, and clear ground-level field notes.',
                 },
                 {
                   num: '03.',
@@ -278,19 +278,19 @@ export const LandingPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2 text-xs font-medium text-[#2E5EC9] mb-3">
                   <Camera className="w-4 h-4" aria-hidden="true" />
-                  <span>Multimodal Vision</span>
+                  <span>Field Evidence</span>
                 </div>
-                <h3 className="text-xl font-bold text-[#171B2D]">AI Accessibility Scanner</h3>
+                <h3 className="text-xl font-bold text-[#171B2D]">Community Issue Reporter</h3>
                 <p className="mt-2 text-sm text-[#5A627A] leading-relaxed">
-                  Gemini inspects uploaded street photos for blocked ramps, steps, or cracked
-                  paving, separating visible evidence from unmeasurable unknowns.
+                  Contributors upload street photos with automatic EXIF privacy stripping, GPS
+                  segment snapping, and nearby duplicate detection.
                 </p>
               </div>
               <Link
                 to="/scanner"
                 className="mt-6 text-sm font-semibold text-[#252C67] hover:text-[#2E5EC9] inline-flex items-center gap-1"
               >
-                Open AI Scanner <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                Open Issue Reporter <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
 
@@ -344,8 +344,8 @@ export const LandingPage: React.FC = () => {
                 </div>
                 <h3 className="text-xl font-bold text-[#171B2D]">Proof of Resolution</h3>
                 <p className="mt-2 text-sm text-[#5A627A] leading-relaxed">
-                  Upload follow-up street photos so Gemini summarizes visible changes side by side,
-                  requiring explicit human confirmation before marking barriers resolved.
+                  Upload follow-up street photos for side-by-side moderator inspection, requiring
+                  explicit human confirmation before marking barriers resolved.
                 </p>
               </div>
               <Link
@@ -506,9 +506,9 @@ export const LandingPage: React.FC = () => {
               {legalModal === 'privacy' && (
                 <p>
                   Email addresses and private profile preferences are isolated from public
-                  contributor records. Device geolocation is strictly opt-in, AI analysis never
-                  identifies people in street photographs, and users can delete their own reports
-                  from Profile &amp; Settings.
+                  contributor records. Device geolocation is strictly opt-in, EXIF device metadata
+                  is stripped from uploaded photos, and users can delete their own reports from
+                  Profile &amp; Settings.
                 </p>
               )}
               {legalModal === 'accessibility' && (
@@ -527,9 +527,8 @@ export const LandingPage: React.FC = () => {
               )}
               {legalModal === 'terms' && (
                 <p>
-                  RastIQ provides community-sourced and AI-assisted observations for informational
-                  route planning only. Unknown segments are never guaranteed accessible, and users
-                  should always exercise judgment on site. Map features powered by Google Maps
+                  RastIQ provides community-sourced observations for informational route planning
+                  only. Unknown segments are never guaranteed accessible, and users should always exercise judgment on site. Map features powered by Google Maps
                   Platform are subject to the Google Maps End User Additional Terms of Service.
                 </p>
               )}

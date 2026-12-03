@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ImageOff } from 'lucide-react';
-import { fetchProtectedImageObjectUrl } from '../services/api';
+import {
+  fetchProtectedImageObjectUrl,
+  isProtectedUploadPath,
+  resolveApiUrl,
+} from '../services/api';
 import { auth } from '../services/firebase';
 
 interface SafeImageProps {
@@ -34,8 +38,12 @@ export const SafeImage: React.FC<SafeImageProps> = ({
       setResolvedSrc(undefined);
       return;
     }
-    if (!src.startsWith('/api/uploads/') || src.includes('sig=')) {
+    if (!isProtectedUploadPath(src)) {
       setResolvedSrc(src);
+      return;
+    }
+    if (src.includes('sig=')) {
+      setResolvedSrc(resolveApiUrl(src));
       return;
     }
 

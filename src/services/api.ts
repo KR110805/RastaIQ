@@ -19,6 +19,20 @@ export interface HealthStatus {
 }
 
 export const IS_FRONTEND_ONLY_BUILD = import.meta.env.VITE_FRONTEND_ONLY === 'true';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (!API_BASE_URL) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export function isProtectedUploadPath(url: string): boolean {
+  return (
+    url.startsWith('/api/uploads/') ||
+    (Boolean(API_BASE_URL) && url.startsWith(`${API_BASE_URL}/api/uploads/`))
+  );
+}
 
 async function buildAuthHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
   const token = await getFirebaseIdToken();
@@ -41,7 +55,7 @@ async function parseJsonResponse(res: Response): Promise<Record<string, unknown>
 export async function fetchHealthStatus(): Promise<HealthStatus | null> {
   if (IS_FRONTEND_ONLY_BUILD) return null;
   try {
-    const res = await fetch('/api/health');
+    const res = await fetch(resolveApiUrl('/api/health'));
     const ct = res.headers.get('content-type') || '';
     if (!res.ok || !ct.includes('application/json')) return null;
     const data = (await res.json()) as HealthStatus;
@@ -77,10 +91,11 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export async function fetchImageUrlAsDataUrl(url: string): Promise<string> {
-  const headers = url.startsWith('/api/uploads/') ? await buildAuthHeaders() : {};
-  const res = await fetch(url, { headers });
+  const isProtected = isProtectedUploadPath(url);
+  const headers = isProtected ? await buildAuthHeaders() : {};
+  const res = await fetch(resolveApiUrl(url), { headers });
   if (!res.ok) {
-    throw new Error('Could not load image asset for analysis.');
+    throw new Error('Could not load image asset.');
   }
   const blob = await res.blob();
   return new Promise((resolve, reject) => {
@@ -98,10 +113,10 @@ export async function fetchImageUrlAsDataUrl(url: string): Promise<string> {
 }
 
 export async function fetchProtectedImageObjectUrl(url: string): Promise<string | null> {
-  if (!url.startsWith('/api/uploads/')) return url;
+  if (!isProtectedUploadPath(url)) return url;
   try {
     const headers = await buildAuthHeaders();
-    const res = await fetch(url, { headers });
+    const res = await fetch(resolveApiUrl(url), { headers });
     const ct = res.headers.get('content-type') || '';
     if (!res.ok || ct.includes('text/html')) return null;
     const blob = await res.blob();
@@ -119,7 +134,7 @@ export async function uploadImageToServer(
     throw new Error('Server image uploads are disabled in this frontend-only preview.');
   }
   const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch('/api/uploads/image', {
+  const res = await fetch(resolveApiUrl('/api/uploads/image'), {
     method: 'POST',
     headers,
     body: JSON.stringify({ imageBase64, mimeType }),
@@ -138,11 +153,11 @@ export async function uploadImageToServer(
 
 export async function deleteUploadedImage(imageUrl: string): Promise<void> {
   if (IS_FRONTEND_ONLY_BUILD) return;
-  const match = imageUrl.match(/^\/api\/uploads\/([a-zA-Z0-9_\-]+\.(?:jpg|jpeg|png|webp))(?:\?.*)?$/);
+  const match = imageUrl.match(/\/api\/uploads\/([a-zA-Z0-9_\-]+\.(?:jpg|jpeg|png|webp))(?:\?.*)?$/);
   if (!match) return;
   const headers = await buildAuthHeaders();
   if (!headers.Authorization) return;
-  await fetch(`/api/uploads/${match[1]}`, {
+  await fetch(resolveApiUrl(`/api/uploads/${match[1]}`), {
     method: 'DELETE',
     headers,
   }).catch(() => undefined);
@@ -158,7 +173,7 @@ export async function analyzeImageWithGemini(payload: {
     throw new Error('Gemini AI analysis is disabled in this frontend-only preview.');
   }
   const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch('/api/ai/analyze-image', {
+  const res = await fetch(resolveApiUrl('/api/ai/analyze-image'), {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -181,7 +196,7 @@ export async function compareResolutionWithGemini(payload: {
     throw new Error('Gemini resolution comparison is disabled in this frontend-only preview.');
   }
   const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch('/api/ai/compare-resolution', {
+  const res = await fetch(resolveApiUrl('/api/ai/compare-resolution'), {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -202,7 +217,7 @@ export async function submitServerVerification(
     return { ok: false, status: 503, error: 'Backend API unavailable in frontend-only preview.' };
   }
   const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/verify`, {
+  const res = await fetch(resolveApiUrl(`/api/reports/${encodeURIComponent(reportId)}/verify`), {
     method: 'POST',
     headers,
     body: JSON.stringify({ decision, explanation }),

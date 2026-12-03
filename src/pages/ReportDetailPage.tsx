@@ -5,9 +5,7 @@ import {
   CheckCircle2,
   Clock,
   MessageSquare,
-  RefreshCw,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -15,7 +13,6 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useRastIQ } from '../context/RastIQContext';
 import {
-  compareResolutionWithGemini,
   fetchHealthStatus,
   fetchImageUrlAsDataUrl,
   readFileAsDataUrl,
@@ -25,7 +22,6 @@ import { DEMO_IMAGES } from '../domain/seedData';
 import {
   AFFECTED_USER_LABELS,
   ISSUE_CATEGORY_LABELS,
-  type ResolutionComparisonResult,
 } from '../types/rastiq';
 
 export const ReportDetailPage: React.FC = () => {
@@ -74,24 +70,13 @@ export const ReportDetailPage: React.FC = () => {
   const [afterDataUrl, setAfterDataUrl] = useState<string>('');
   const [afterLocalAsset, setAfterLocalAsset] = useState<string | null>(null);
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
-  const [geminiAvailable, setGeminiAvailable] = useState<boolean | null>(null);
-  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     void fetchHealthStatus().then((h) => {
-      if (h) {
-        setBackendAvailable(true);
-        setGeminiAvailable(h.capabilities.geminiConfigured);
-      } else {
-        setBackendAvailable(false);
-        setGeminiAvailable(false);
-      }
+      setBackendAvailable(Boolean(h));
     });
   }, []);
   const [compareError, setCompareError] = useState<string | null>(null);
-  const [comparison, setComparison] = useState<ResolutionComparisonResult | null>(
-    report?.resolutionComparison ?? null
-  );
   const [humanConfirmed, setHumanConfirmed] = useState(false);
   const [reviewerNote, setReviewerNote] = useState('');
   const [savingResolution, setSavingResolution] = useState(false);
@@ -140,7 +125,6 @@ export const ReportDetailPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     setCompareError(null);
-    setComparison(null);
     setHumanConfirmed(false);
     try {
       const dataUrl = await readFileAsDataUrl(file);
@@ -154,7 +138,6 @@ export const ReportDetailPage: React.FC = () => {
 
   const handleLoadClearedSample = async () => {
     setCompareError(null);
-    setComparison(null);
     setHumanConfirmed(false);
     setAfterPreview(DEMO_IMAGES.clearedRamp);
     setAfterLocalAsset(DEMO_IMAGES.clearedRamp);
@@ -163,36 +146,6 @@ export const ReportDetailPage: React.FC = () => {
       setAfterDataUrl(dataUrl);
     } catch (err) {
       setCompareError(err instanceof Error ? err.message : 'Could not load cleared photo.');
-    }
-  };
-
-  const handleRunComparison = async () => {
-    if (!afterDataUrl) {
-      setCompareError('Please upload or load an after-resolution photograph first.');
-      return;
-    }
-    setComparing(true);
-    setCompareError(null);
-    try {
-      let beforeDataUrl: string | undefined;
-      if (report.imageURL) {
-        try {
-          beforeDataUrl = await fetchImageUrlAsDataUrl(report.imageURL);
-        } catch {
-          beforeDataUrl = undefined;
-        }
-      }
-      const res = await compareResolutionWithGemini({
-        beforeImageBase64: beforeDataUrl,
-        afterImageBase64: afterDataUrl,
-        issueSummary: `${ISSUE_CATEGORY_LABELS[report.category]} — ${report.description}`,
-      });
-      setComparison(res);
-      notify('success', 'Gemini before-and-after comparison complete. Human confirmation required.');
-    } catch (err) {
-      setCompareError(err instanceof Error ? err.message : 'Comparison failed.');
-    } finally {
-      setComparing(false);
     }
   };
 
@@ -216,7 +169,7 @@ export const ReportDetailPage: React.FC = () => {
       await submitResolution(
         report.id,
         finalUrl,
-        comparison ?? undefined,
+        report.resolutionComparison,
         humanConfirmed,
         reviewerNote
       );
@@ -369,7 +322,7 @@ export const ReportDetailPage: React.FC = () => {
                 {report.aiAnalysis && (
                   <div className="pt-4 border-t border-[#E2E6F0] space-y-2.5">
                     <h2 className="text-xs font-bold text-[#2E5EC9]">
-                      Gemini Multimodal Evidence Log ({report.aiAnalysis.model_used || 'gemini-4-hydrogen'})
+                      Archived Observation Notes
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                       <div>
@@ -405,8 +358,8 @@ export const ReportDetailPage: React.FC = () => {
                     Proof of Resolution (Before &amp; After Verification)
                   </h2>
                   <p className="text-xs text-[#5A627A] mt-0.5">
-                    Upload a follow-up street photo to compare visible changes. Issues are never
-                    auto-resolved by AI alone — explicit human confirmation is required.
+                    Upload a follow-up street photo for side-by-side moderator inspection. Explicit
+                    human confirmation is required before resolving a barrier.
                   </p>
                 </div>
                 {report.reportStatus === 'resolved' && (
@@ -481,51 +434,17 @@ export const ReportDetailPage: React.FC = () => {
                     >
                       Load Cleared Ramp Sample Photo
                     </button>
-                    <button
-                      type="button"
-                      disabled={!afterDataUrl || comparing || backendAvailable === false}
-                      onClick={handleRunComparison}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#4778E8] hover:bg-[#3566D6] rounded-lg disabled:opacity-50"
-                    >
-                      {comparing ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                          Comparing with Gemini...
-                        </>
-                      ) : backendAvailable === false ? (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                          Gemini Unavailable (Frontend Preview)
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                          Compare Before &amp; After with Gemini
-                        </>
-                      )}
-                    </button>
                   </div>
 
-                  {backendAvailable === false ? (
+                  {backendAvailable === false && (
                     <div
                       role="status"
                       className="p-3 rounded-lg bg-[#E8A43B]/15 border border-[#E8A43B]/35 text-xs text-[#9A630D]"
                     >
-                      <strong>Frontend-only preview:</strong> Server image uploads and Gemini
-                      before/after comparison are unavailable without the Express backend. Human
-                      moderators can still inspect existing evidence directly.
+                      <strong>Frontend-only preview:</strong> Server image uploads are unavailable
+                      without the Express backend. Human moderators can inspect existing evidence
+                      directly.
                     </div>
-                  ) : (
-                    geminiAvailable === false && (
-                      <div
-                        role="status"
-                        className="p-3 rounded-lg bg-[#EEF1F8] border border-[#D6DCEB] text-xs text-[#475069]"
-                      >
-                        <strong>Optional AI comparison offline:</strong>{' '}
-                        <code>GEMINI_API_KEY</code> is not set. Reviewers can inspect
-                        before-and-after photos directly without AI.
-                      </div>
-                    )
                   )}
 
                   {compareError && (
@@ -534,36 +453,6 @@ export const ReportDetailPage: React.FC = () => {
                       className="p-3 rounded-lg bg-[#DC5B61]/10 border border-[#DC5B61]/30 text-xs text-[#96282D]"
                     >
                       {compareError}
-                    </div>
-                  )}
-
-                  {comparison && (
-                    <div className="p-4 rounded-lg bg-[#F7F8FC] border border-[#D6DCEB] space-y-2.5 text-xs">
-                      <div className="font-bold text-[#252C67]">
-                        Gemini Change Assessment — Outcome:{' '}
-                        <span className="capitalize">
-                          {comparison.recommended_review_outcome.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                      <p className="text-[#171B2D] leading-relaxed">{comparison.summary}</p>
-                      <div>
-                        <strong className="text-[#171B2D]">Visible Differences:</strong>
-                        <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[#475069]">
-                          {comparison.visible_differences.map((d, i) => (
-                            <li key={i}>{d}</li>
-                          ))}
-                        </ul>
-                      </div>
-                      {comparison.unknowns.length > 0 && (
-                        <div>
-                          <strong className="text-[#171B2D]">Remaining Unknowns:</strong>
-                          <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[#5A627A]">
-                            {comparison.unknowns.map((u, i) => (
-                              <li key={i}>{u}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
                     </div>
                   )}
 
@@ -597,8 +486,8 @@ export const ReportDetailPage: React.FC = () => {
                     </label>
                   ) : (
                     <div className="p-3 rounded-lg bg-[#EEF1F8] border border-[#D6DCEB] text-xs text-[#475069]">
-                      Community members can attach follow-up photos and AI comparisons. Final
-                      resolution confirmation requires a Community Moderator or Administrator.
+                      Community members can attach follow-up evidence photos. Final resolution
+                      confirmation requires a Community Moderator or Administrator.
                     </div>
                   )}
 

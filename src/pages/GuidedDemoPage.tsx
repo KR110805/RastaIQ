@@ -48,10 +48,10 @@ export const GuidedDemoPage: React.FC = () => {
     },
     {
       num: 2,
-      title: 'Scan a Blocked Curb Ramp with Gemini AI',
+      title: 'Document a Blocked Curb Ramp',
       detail:
-        'Open the AI Accessibility Scanner, click "Load Blocked Ramp (FC Road)", and run live server-side Gemini multimodal analysis to inspect visible evidence, severity, and explicit unknowns before publishing.',
-      ctaLabel: 'Launch AI Scanner',
+        'Open the Community Issue Reporter, select "Load Blocked Ramp (FC Road)" or upload a street photograph, review segment placement and mobility profiles, and publish.',
+      ctaLabel: 'Open Issue Reporter',
       icon: Camera,
       action: () => {
         if (!guidedDemoActive) startGuidedDemo();
@@ -100,7 +100,7 @@ export const GuidedDemoPage: React.FC = () => {
       num: 6,
       title: 'Upload Cleared Ramp Photo for Proof of Resolution',
       detail:
-        'Open the blocked ramp report detail page, load the "Cleared Ramp Sample Photo", run Gemini before-and-after comparison, check Human Reviewer Confirmation, and watch the segment return to Verified Suitable.',
+        'Open the blocked ramp report detail page, load the "Cleared Ramp Sample Photo", inspect the before-and-after photos side by side, check Human Reviewer Confirmation, and watch the segment return to Verified Suitable.',
       ctaLabel: targetReport ? 'Open Report & Resolve' : 'Open Reports',
       icon: ShieldCheck,
       action: () => {
@@ -143,7 +143,7 @@ export const GuidedDemoPage: React.FC = () => {
           <strong className="text-[#171B2D]">Transparent Demo Notice:</strong> Every seeded segment
           and street observation in this walkthrough is synthetic demonstration data clearly
           labelled <span className="font-medium text-[#9A630D]">&ldquo;Demo data – not a verified real-world condition&rdquo;</span>.
-          All database mutations, Gemini multimodal image analyses, verification audit logs, and
+          All database mutations, evidence uploads, verification audit logs, and
           graph route calculations execute live.
         </div>
 
